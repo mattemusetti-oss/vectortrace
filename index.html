@@ -1,0 +1,778 @@
+<!DOCTYPE html>
+<html lang="it" class="dark">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>VectorTrace - Convertitore raster → SVG</title>
+
+    <!-- Meta tag PWA per installabilità su Android, iOS e Desktop -->
+    <meta name="theme-color" content="#120918">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="VectorTrace">
+    <meta name="description" content="Converti immagini raster (PNG, JPG, WebP) in grafica vettoriale SVG direttamente nel browser, con inversione colori e rimozione sfondo.">
+
+    <!-- Icona SVG inline usata anche come favicon -->
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='1' y2='1'%3E%3Cstop offset='0%25' stop-color='%23ff9e2c'/%3E%3Cstop offset='100%25' stop-color='%23ff2e88'/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width='64' height='64' rx='16' fill='%23120918'/%3E%3Cpath d='M32 10L50 32l-9 18H23l-9-18L32 10z' fill='none' stroke='url(%23g)' stroke-width='4' stroke-linejoin='round'/%3E%3Ccircle cx='32' cy='30' r='4.5' fill='url(%23g)'/%3E%3Cline x1='32' y1='10' x2='32' y2='25.5' stroke='url(%23g)' stroke-width='3.5' stroke-linecap='round'/%3E%3C/svg%3E">
+
+    <!-- Manifest PWA dinamico in data URL -->
+    <link rel="manifest" href="data:application/manifest+json,%7B%22name%22%3A%22VectorTrace%20-%20Convertitore%20SVG%22%2C%22short_name%22%3A%22VectorTrace%22%2C%22description%22%3A%22Convertitore%20raster%20-%3E%20SVG%20lato%20client%22%2C%22start_url%22%3A%22.%22%2C%22display%22%3A%22standalone%22%2C%22background_color%22%3A%22%23120918%22%2C%22theme_color%22%3A%22%23120918%22%2C%22icons%22%3A%5B%7B%22src%22%3A%22data%3Aimage%2Fsvg%2Bxml%2C%253Csvg%2520xmlns%3D%27http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%27%2520viewBox%3D%270%25200%2520512%2520512%27%253E%253Cdefs%253E%253ClinearGradient%2520id%3D%27g%27%2520x1%3D%270%27%2520y1%3D%270%27%2520x2%3D%271%27%2520y2%3D%271%27%253E%253Cstop%2520offset%3D%270%2525%27%2520stop-color%3D%27%2523ff9e2c%27%2F%253E%253Cstop%2520offset%3D%27100%2525%27%2520stop-color%3D%27%2523ff2e88%27%2F%253E%253C%2FlinearGradient%253E%253C%2Fdefs%253E%253Crect%2520width%3D%27512%27%2520height%3D%27512%27%2520rx%3D%27112%27%2520fill%3D%27%2523120918%27%2F%253E%253Cpath%2520d%3D%27M256%252096L396%2520264l-70%2520144H186L116%2520264%2520256%252096z%27%2520fill%3D%27none%27%2520stroke%3D%27url(%2523g)%27%2520stroke-width%3D%2728%27%2520stroke-linejoin%3D%27round%27%2F%253E%253Ccircle%2520cx%3D%27256%27%2520cy%3D%27248%27%2520r%3D%2734%27%2520fill%3D%27url(%2523g)%27%2F%253E%253Cline%2520x1%3D%27256%27%2520y1%3D%2796%27%2520x2%3D%27256%27%2520y2%3D%27214%27%2520stroke%3D%27url(%2523g)%27%2520stroke-width%3D%2724%27%2520stroke-linecap%3D%27round%27%2F%253E%253C%2Fsvg%253E%22%2C%22sizes%22%3A%22512x512%22%2C%22type%22%3A%22image%2Fsvg%2Bxml%22%2C%22purpose%22%3A%22any%20maskable%22%7D%5D%7D">
+
+    <!-- Font Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script>
+        tailwind.config = {
+            darkMode: 'class',
+            theme: {
+                extend: {
+                    fontFamily: {
+                        sans: ['Inter', 'system-ui', 'sans-serif'],
+                    },
+                    colors: {
+                        base: '#120918',
+                        card: '#1c1026',
+                        edge: '#352147',
+                        ink: '#f6effa',
+                        accentOrange: '#ff9e2c',
+                        accentMagenta: '#ff2e88',
+                    }
+                }
+            }
+        }
+    </script>
+
+    <!-- ImageTracerJS CDN per vettorializzazione lato client -->
+    <script src="https://cdn.jsdelivr.net/npm/imagetracerjs@1.2.6/imagetracer_v1.2.6.min.js"></script>
+
+    <style>
+        /* Palette personalizzata e reset fluidi */
+        body {
+            background-color: #120918;
+            color: #f6effa;
+            background-image:
+                radial-gradient(circle at 12% 0%, rgba(255, 158, 44, 0.08), transparent 38%),
+                radial-gradient(circle at 88% 12%, rgba(255, 46, 136, 0.10), transparent 40%);
+        }
+
+        /* Sfondo a scacchiera scuro per evidenziare la trasparenza */
+        .checkerboard {
+            background-color: #160c1f;
+            background-image:
+                linear-gradient(45deg, #251533 25%, transparent 25%),
+                linear-gradient(-45deg, #251533 25%, transparent 25%),
+                linear-gradient(45deg, transparent 75%, #251533 75%),
+                linear-gradient(-45deg, transparent 75%, #251533 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+        }
+
+        /* Sfondo a scacchiera chiaro (utile per controllare loghi bianchi invertiti) */
+        .checkerboard-light {
+            background-color: #f1eaf7;
+            background-image:
+                linear-gradient(45deg, #ddd0e8 25%, transparent 25%),
+                linear-gradient(-45deg, #ddd0e8 25%, transparent 25%),
+                linear-gradient(45deg, transparent 75%, #ddd0e8 75%),
+                linear-gradient(-45deg, transparent 75%, #ddd0e8 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+        }
+
+        /* Gradiente principale arancio -> magenta */
+        .bg-brand-gradient {
+            background: linear-gradient(135deg, #ff9e2c 0%, #ff2e88 100%);
+        }
+
+        .text-brand-gradient {
+            background: linear-gradient(135deg, #ff9e2c 0%, #ff2e88 100%);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+        }
+
+        /* Stile personalizzato per gli slider */
+        input[type="range"] {
+            -webkit-appearance: none;
+            appearance: none;
+            background: transparent;
+            cursor: pointer;
+            height: 22px;
+        }
+        input[type="range"]::-webkit-slider-runnable-track {
+            background: #2b1a3b;
+            height: 6px;
+            border-radius: 9999px;
+            border: 1px solid #352147;
+        }
+        input[type="range"]::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            appearance: none;
+            margin-top: -6px;
+            height: 16px;
+            width: 16px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #ff9e2c, #ff2e88);
+            border: 2px solid #120918;
+            box-shadow: 0 0 10px rgba(255, 46, 136, 0.45);
+            transition: transform 0.15s ease;
+        }
+        input[type="range"]::-webkit-slider-thumb:hover {
+            transform: scale(1.18);
+        }
+
+        /* Adattamento fluido del SVG generato */
+        #svgOutputContainer svg {
+            max-width: 100%;
+            max-height: 360px;
+            width: auto;
+            height: auto;
+            display: block;
+        }
+
+        /* Scrollbar personalizzata */
+        ::-webkit-scrollbar { width: 8px; height: 8px; }
+        ::-webkit-scrollbar-track { background: #120918; }
+        ::-webkit-scrollbar-thumb { background: #352147; border-radius: 9999px; }
+        ::-webkit-scrollbar-thumb:hover { background: #4d3066; }
+    </style>
+</head>
+<body class="font-sans antialiased min-h-screen flex flex-col overflow-x-hidden selection:bg-accentMagenta selection:text-white">
+
+    <!-- Header principale con icona SVG inline del pennino vettoriale -->
+    <header class="sticky top-0 z-30 bg-base/85 backdrop-blur-md border-b border-edge">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between gap-3">
+            <div class="flex items-center gap-3 min-w-0">
+                <div class="w-10 h-10 rounded-xl bg-card border border-edge flex items-center justify-center shrink-0 shadow-lg shadow-accentMagenta/15">
+                    <!-- Icona pennino vettoriale in gradiente arancione-magenta -->
+                    <svg class="w-6 h-6" viewBox="0 0 32 32" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+                        <defs>
+                            <linearGradient id="penGrad" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+                                <stop offset="0%" stop-color="#ff9e2c"/>
+                                <stop offset="100%" stop-color="#ff2e88"/>
+                            </linearGradient>
+                        </defs>
+                        <path d="M16 3L27 16.5L21.5 26H10.5L5 16.5L16 3Z" stroke="url(#penGrad)" stroke-width="2.2" stroke-linejoin="round" fill="url(#penGrad)" fill-opacity="0.14"/>
+                        <line x1="16" y1="3" x2="16" y2="14" stroke="url(#penGrad)" stroke-width="2.2" stroke-linecap="round"/>
+                        <circle cx="16" cy="16.5" r="2.8" fill="url(#penGrad)"/>
+                        <path d="M9.5 29H22.5" stroke="url(#penGrad)" stroke-width="2.2" stroke-linecap="round"/>
+                    </svg>
+                </div>
+                <div class="min-w-0">
+                    <h1 class="text-base sm:text-lg font-extrabold tracking-tight leading-none text-ink truncate">VectorTrace</h1>
+                    <p class="text-[11px] font-medium text-ink/60 tracking-wide mt-1 truncate">Convertitore raster → SVG</p>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2 shrink-0">
+                <!-- Pulsante installazione PWA (mostrato automaticamente dal browser quando disponibile) -->
+                <button id="installPwaBtn" type="button" class="hidden items-center gap-1.5 px-3 py-2 rounded-xl bg-card hover:bg-[#281736] border border-edge text-xs font-semibold text-ink transition active:scale-95">
+                    <svg class="w-4 h-4 text-accentOrange" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M12 4v12m0 0l-4-4m4 4l4-4"/>
+                    </svg>
+                    <span class="hidden sm:inline">Installa</span>
+                </button>
+
+                <!-- Pulsante rapido caricamento immagine -->
+                <label for="fileInput" class="cursor-pointer inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-brand-gradient text-base font-bold text-xs sm:text-sm shadow-lg shadow-accentMagenta/20 hover:opacity-95 transition active:scale-95">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M12 4v16m8-8H4"/>
+                    </svg>
+                    <span>Scegli file</span>
+                </label>
+                <input id="fileInput" type="file" accept="image/png, image/jpeg, image/webp" class="hidden">
+            </div>
+        </div>
+    </header>
+
+    <!-- Contenuto principale -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6 flex flex-col lg:flex-row gap-6">
+
+        <!-- Colonna sinistra/centrale: Dropzone e Anteprima affiancata -->
+        <section class="flex-1 flex flex-col gap-5 min-w-0">
+
+            <!-- Area Drag & Drop -->
+            <div id="dropZone" class="rounded-2xl border-2 border-dashed border-edge bg-card/70 hover:bg-card hover:border-accentOrange/60 transition-all p-8 sm:p-12 text-center cursor-pointer flex flex-col items-center justify-center min-h-[280px] group">
+                <div class="w-16 h-16 rounded-2xl bg-base border border-edge group-hover:border-accentMagenta/60 flex items-center justify-center mb-5 transition-colors">
+                    <svg class="w-8 h-8 text-accentOrange group-hover:text-accentMagenta transition-colors" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.8">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5"/>
+                    </svg>
+                </div>
+                <h2 class="text-lg sm:text-xl font-bold text-ink mb-2">Trascina qui un'immagine PNG, JPG o WebP</h2>
+                <p class="text-xs sm:text-sm text-ink/65 max-w-md mb-5">Elaborazione 100% locale nel tuo browser. Ideale per loghi simracing, stemmi, icone e illustrazioni da usare su caschi o livree.</p>
+                <span class="inline-flex items-center gap-2 px-5 py-2.5 rounded-xl bg-brand-gradient text-base font-extrabold text-sm shadow-lg shadow-accentMagenta/20">
+                    Seleziona dal dispositivo
+                </span>
+            </div>
+
+            <!-- Workspace Anteprima (mostrato dopo il caricamento di un'immagine) -->
+            <div id="workspace" class="hidden flex-col gap-4">
+
+                <!-- Barra superiore anteprima -->
+                <div class="flex flex-wrap items-center justify-between gap-3 bg-card border border-edge rounded-2xl px-4 py-3">
+                    <div class="flex items-center gap-2 min-w-0">
+                        <span class="w-2.5 h-2.5 rounded-full bg-brand-gradient shrink-0"></span>
+                        <span id="fileNameLabel" class="text-xs sm:text-sm font-semibold text-ink truncate">immagine.png</span>
+                        <span id="originalDims" class="text-[11px] font-mono text-ink/55 hidden sm:inline"></span>
+                    </div>
+
+                    <div class="flex items-center gap-2">
+                        <button id="toggleBgBtn" type="button" class="inline-flex items-center gap-2 px-3 py-1.5 rounded-xl bg-base hover:bg-[#241331] border border-edge text-xs font-semibold text-ink/85 transition active:scale-95" title="Cambia sfondo scacchiera per controllare i loghi bianchi o neri">
+                            <span id="bgSwatch" class="w-3.5 h-3.5 rounded border border-edge bg-[#251533]"></span>
+                            <span>Sfondo scuro/chiaro</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Anteprima affiancata: Originale vs SVG -->
+                <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+
+                    <!-- Pannello Originale -->
+                    <div class="rounded-2xl border border-edge bg-card overflow-hidden flex flex-col">
+                        <div class="px-4 py-2.5 border-b border-edge flex items-center justify-between bg-base/50">
+                            <span class="text-xs font-bold uppercase tracking-wider text-ink/75">Originale (Raster)</span>
+                            <span class="text-[11px] text-ink/50">Sorgente</span>
+                        </div>
+                        <div class="preview-bg checkerboard flex-1 min-h-[280px] sm:min-h-[340px] flex items-center justify-center p-4 overflow-auto">
+                            <img id="originalImg" alt="Immagine originale caricata" class="max-w-full max-h-[340px] object-contain select-none">
+                        </div>
+                    </div>
+
+                    <!-- Pannello Risultato SVG -->
+                    <div class="rounded-2xl border border-accentMagenta/40 bg-card overflow-hidden flex flex-col shadow-lg shadow-black/30">
+                        <div class="px-4 py-2.5 border-b border-edge flex items-center justify-between bg-base/50">
+                            <span class="text-xs font-bold uppercase tracking-wider text-brand-gradient">Risultato Vettoriale (SVG)</span>
+                            <span id="processingBadge" class="hidden text-[11px] font-semibold px-2 py-0.5 rounded-full bg-accentOrange/20 text-accentOrange">Elaborazione...</span>
+                        </div>
+                        <div class="preview-bg checkerboard flex-1 min-h-[280px] sm:min-h-[340px] flex items-center justify-center p-4 overflow-auto">
+                            <div id="svgOutputContainer" class="w-full flex items-center justify-center"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Statistiche e Pulsanti di Esportazione -->
+                <div class="rounded-2xl border border-edge bg-card p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                    <div class="flex items-center gap-5 text-xs">
+                        <div>
+                            <div class="text-ink/50 uppercase tracking-wider text-[10px] font-semibold">Peso SVG</div>
+                            <div id="statSize" class="text-base font-bold font-mono text-ink">0 KB</div>
+                        </div>
+                        <div class="w-px h-7 bg-edge"></div>
+                        <div>
+                            <div class="text-ink/50 uppercase tracking-wider text-[10px] font-semibold">Tracciati</div>
+                            <div id="statPaths" class="text-base font-bold font-mono text-ink">0</div>
+                        </div>
+                        <div class="w-px h-7 bg-edge"></div>
+                        <div>
+                            <div class="text-ink/50 uppercase tracking-wider text-[10px] font-semibold">Tempo</div>
+                            <div id="statTime" class="text-base font-bold font-mono text-accentOrange">0 ms</div>
+                        </div>
+                    </div>
+
+                    <div class="flex items-center gap-3">
+                        <button id="copySvgBtn" type="button" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-base hover:bg-[#241331] border border-edge text-sm font-semibold text-ink transition active:scale-95">
+                            <svg class="w-4 h-4 text-accentOrange" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M8 16H6a2 2 0 01-2-2V6a2 2 0 012-2h8a2 2 0 012 2v2m-6 12h8a2 2 0 002-2v-8a2 2 0 00-2-2h-8a2 2 0 00-2 2v8a2 2 0 002 2z"/>
+                            </svg>
+                            <span id="copyBtnText">Copia SVG</span>
+                        </button>
+                        <button id="downloadSvgBtn" type="button" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-brand-gradient text-base text-sm font-extrabold shadow-lg shadow-accentMagenta/25 hover:opacity-95 transition active:scale-95">
+                            <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M12 4v12m0 0l-4-4m4 4l4-4"/>
+                            </svg>
+                            <span>Scarica SVG</span>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- Colonna destra: Controlli e Preset -->
+        <aside class="w-full lg:w-[350px] shrink-0">
+            <div class="rounded-2xl border border-edge bg-card p-5 flex flex-col gap-5 lg:sticky lg:top-24">
+                <h3 class="text-sm font-extrabold uppercase tracking-wider text-ink">Controlli di conversione</h3>
+
+                <!-- Preset rapidi -->
+                <div>
+                    <p class="text-xs font-semibold text-ink/65 mb-2.5">Preset rapidi</p>
+                    <div class="grid grid-cols-1 gap-2">
+                        <button type="button" data-preset="bw-logo" class="preset-btn w-full px-3.5 py-2.5 rounded-xl border text-left transition bg-accentMagenta/15 border-accentMagenta/70 text-ink">
+                            <div class="text-xs font-bold flex items-center justify-between">
+                                <span>Logo B/N Nitido</span>
+                                <span class="text-[10px] px-1.5 py-0.5 rounded bg-brand-gradient text-base font-extrabold">Default</span>
+                            </div>
+                            <div class="text-[11px] text-ink/65 mt-0.5">Perfetto per loghi simracing, caschi e livree</div>
+                        </button>
+                        <button type="button" data-preset="silhouette" class="preset-btn w-full px-3.5 py-2.5 rounded-xl border text-left transition bg-base border-edge text-ink/80 hover:border-accentOrange/50">
+                            <div class="text-xs font-bold">Icona / Silhouette</div>
+                            <div class="text-[11px] text-ink/55 mt-0.5">Curve morbide e pochi dettagli superflui</div>
+                        </button>
+                        <button type="button" data-preset="poster" class="preset-btn w-full px-3.5 py-2.5 rounded-xl border text-left transition bg-base border-edge text-ink/80 hover:border-accentOrange/50">
+                            <div class="text-xs font-bold">Poster / Colori</div>
+                            <div class="text-[11px] text-ink/55 mt-0.5">Mantiene una palette ridotta di colori piatti</div>
+                        </button>
+                    </div>
+                </div>
+
+                <hr class="border-edge">
+
+                <!-- Toggle Inverti colori (Bianco <-> Nero) ben visibile -->
+                <label class="flex items-start justify-between gap-3 p-3.5 rounded-xl border border-accentOrange/45 bg-gradient-to-r from-accentOrange/10 to-accentMagenta/10 cursor-pointer hover:border-accentMagenta/70 transition">
+                    <div class="min-w-0">
+                        <div class="text-xs font-extrabold text-ink flex items-center gap-1.5">
+                            <svg class="w-4 h-4 text-accentOrange shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.2">
+                                <path stroke-linecap="round" stroke-linejoin="round" d="M7.5 21L3 16.5m0 0L7.5 12M3 16.5h13.5m0-13.5L21 7.5m0 0L16.5 12M21 7.5H7.5"/>
+                            </svg>
+                            <span>Inverti colori (Bianco ↔ Nero)</span>
+                        </div>
+                        <p class="text-[11px] text-ink/70 mt-1">Inverte i pixel sul canvas prima della vettorializzazione.</p>
+                    </div>
+                    <input id="invertColorsToggle" type="checkbox" class="mt-0.5 w-4 h-4 accent-accentMagenta rounded cursor-pointer shrink-0">
+                </label>
+
+                <!-- Toggle Rimuovi sfondo automatico -->
+                <label class="flex items-start justify-between gap-3 p-3.5 rounded-xl border border-edge bg-base cursor-pointer hover:border-accentOrange/50 transition">
+                    <div class="min-w-0">
+                        <div class="text-xs font-bold text-ink">Rimuovi sfondo automatico</div>
+                        <p id="removeBgDesc" class="text-[11px] text-ink/60 mt-1">Elimina i tracciati bianchi di sfondo in modalità normale.</p>
+                    </div>
+                    <input id="removeBgToggle" type="checkbox" checked class="mt-0.5 w-4 h-4 accent-accentOrange rounded cursor-pointer shrink-0">
+                </label>
+
+                <!-- Slider Soglia B/N (visibile solo nei preset B/N) -->
+                <div id="thresholdControl">
+                    <div class="flex justify-between items-center mb-1.5">
+                        <label for="thresholdRange" class="text-xs font-semibold text-ink/85">Soglia B/N</label>
+                        <span id="thresholdVal" class="text-xs font-mono font-bold text-accentOrange bg-base px-2 py-0.5 rounded border border-edge">128</span>
+                    </div>
+                    <input id="thresholdRange" type="range" min="10" max="245" value="128" class="w-full">
+                    <p class="text-[11px] text-ink/50 mt-1">Regola quanto nero catturare dai grigi intermedi.</p>
+                </div>
+
+                <!-- Slider Dettaglio / Smoothness -->
+                <div>
+                    <div class="flex justify-between items-center mb-1.5">
+                        <label for="smoothRange" class="text-xs font-semibold text-ink/85">Dettaglio / Smoothness</label>
+                        <span id="smoothVal" class="text-xs font-mono font-bold text-accentOrange bg-base px-2 py-0.5 rounded border border-edge">0.8</span>
+                    </div>
+                    <input id="smoothRange" type="range" min="0.2" max="4.0" step="0.1" value="0.8" class="w-full">
+                    <p class="text-[11px] text-ink/50 mt-1">Basso = più dettaglio. Alto = curve più lisce.</p>
+                </div>
+
+                <!-- Pulsante Rigenera -->
+                <button id="regenerateBtn" type="button" disabled class="w-full py-3 rounded-xl bg-ink text-base font-extrabold text-sm hover:opacity-95 transition active:scale-[0.98] disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center gap-2">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15"/>
+                    </svg>
+                    <span>Rigenera SVG</span>
+                </button>
+            </div>
+        </aside>
+    </main>
+
+    <!-- Footer discreto -->
+    <footer class="border-t border-edge/60 py-4 text-center text-[11px] text-ink/45 px-4">
+        VectorTrace · Conversione vettoriale 100% lato client con ImageTracerJS · Nessun file viene inviato a server esterni
+    </footer>
+
+    <!-- Toast di notifica (mai alert()) -->
+    <div id="toast" class="fixed bottom-5 right-5 z-50 translate-y-20 opacity-0 transition-all duration-300 pointer-events-none">
+        <div class="bg-card border border-edge text-ink px-4 py-3 rounded-xl shadow-2xl flex items-center gap-2.5">
+            <span id="toastDot" class="w-2.5 h-2.5 rounded-full bg-brand-gradient"></span>
+            <span id="toastMsg" class="text-xs sm:text-sm font-medium"></span>
+        </div>
+    </div>
+
+    <script>
+        /**
+         * Stato dell'applicazione e riferimenti agli elementi DOM
+         */
+        let currentImage = null;
+        let currentFileName = 'vettoriale';
+        let currentSvgString = '';
+        let activePreset = 'bw-logo';
+        let isLightChecker = false;
+        let debounceTimer = null;
+        let deferredInstallPrompt = null;
+
+        const el = {
+            dropZone: document.getElementById('dropZone'),
+            fileInput: document.getElementById('fileInput'),
+            workspace: document.getElementById('workspace'),
+            fileNameLabel: document.getElementById('fileNameLabel'),
+            originalDims: document.getElementById('originalDims'),
+            originalImg: document.getElementById('originalImg'),
+            svgOutputContainer: document.getElementById('svgOutputContainer'),
+            processingBadge: document.getElementById('processingBadge'),
+            statSize: document.getElementById('statSize'),
+            statPaths: document.getElementById('statPaths'),
+            statTime: document.getElementById('statTime'),
+            copySvgBtn: document.getElementById('copySvgBtn'),
+            copyBtnText: document.getElementById('copyBtnText'),
+            downloadSvgBtn: document.getElementById('downloadSvgBtn'),
+            regenerateBtn: document.getElementById('regenerateBtn'),
+            invertColorsToggle: document.getElementById('invertColorsToggle'),
+            removeBgToggle: document.getElementById('removeBgToggle'),
+            removeBgDesc: document.getElementById('removeBgDesc'),
+            thresholdControl: document.getElementById('thresholdControl'),
+            thresholdRange: document.getElementById('thresholdRange'),
+            thresholdVal: document.getElementById('thresholdVal'),
+            smoothRange: document.getElementById('smoothRange'),
+            smoothVal: document.getElementById('smoothVal'),
+            toggleBgBtn: document.getElementById('toggleBgBtn'),
+            bgSwatch: document.getElementById('bgSwatch'),
+            installPwaBtn: document.getElementById('installPwaBtn'),
+            toast: document.getElementById('toast'),
+            toastMsg: document.getElementById('toastMsg'),
+            toastDot: document.getElementById('toastDot')
+        };
+
+        /**
+         * Configurazione dei preset rapidi
+         */
+        const PRESETS = {
+            'bw-logo': { isBW: true, colors: 2, threshold: 128, smooth: 0.8, pathOmit: 8, removeBg: true },
+            'silhouette': { isBW: true, colors: 2, threshold: 135, smooth: 1.8, pathOmit: 16, removeBg: true },
+            'poster': { isBW: false, colors: 8, threshold: 128, smooth: 1.0, pathOmit: 10, removeBg: false }
+        };
+
+        /**
+         * Gestione prompt di installazione PWA (Chrome / Edge / Android)
+         */
+        window.addEventListener('beforeinstallprompt', (e) => {
+            e.preventDefault();
+            deferredInstallPrompt = e;
+            el.installPwaBtn.classList.remove('hidden');
+            el.installPwaBtn.classList.add('inline-flex');
+        });
+
+        el.installPwaBtn.addEventListener('click', async () => {
+            if (!deferredInstallPrompt) return;
+            deferredInstallPrompt.prompt();
+            const result = await deferredInstallPrompt.userChoice;
+            if (result.outcome === 'accepted') {
+                showToast('VectorTrace installata!');
+            }
+            deferredInstallPrompt = null;
+            el.installPwaBtn.classList.add('hidden');
+            el.installPwaBtn.classList.remove('inline-flex');
+        });
+
+        /**
+         * Notifiche Toast non bloccanti
+         */
+        let toastTimeout = null;
+        function showToast(message, isError = false) {
+            clearTimeout(toastTimeout);
+            el.toastMsg.textContent = message;
+            el.toastDot.className = isError
+                ? 'w-2.5 h-2.5 rounded-full bg-red-500'
+                : 'w-2.5 h-2.5 rounded-full bg-brand-gradient';
+            el.toast.classList.remove('translate-y-20', 'opacity-0');
+            toastTimeout = setTimeout(() => {
+                el.toast.classList.add('translate-y-20', 'opacity-0');
+            }, 2800);
+        }
+
+        /**
+         * Drag & Drop e selezione file
+         */
+        ['dragenter', 'dragover', 'dragleave', 'drop'].forEach((evt) => {
+            document.body.addEventListener(evt, (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+            });
+        });
+
+        el.dropZone.addEventListener('click', () => el.fileInput.click());
+        el.dropZone.addEventListener('dragover', () => el.dropZone.classList.add('border-accentOrange'));
+        el.dropZone.addEventListener('dragleave', () => el.dropZone.classList.remove('border-accentOrange'));
+
+        document.body.addEventListener('drop', (e) => {
+            el.dropZone.classList.remove('border-accentOrange');
+            const files = e.dataTransfer?.files;
+            if (files && files.length > 0) loadImageFile(files[0]);
+        });
+
+        el.fileInput.addEventListener('change', (e) => {
+            if (e.target.files && e.target.files.length > 0) {
+                loadImageFile(e.target.files[0]);
+                e.target.value = '';
+            }
+        });
+
+        function loadImageFile(file) {
+            if (!/^image\/(png|jpeg|webp)$/i.test(file.type)) {
+                showToast('Formato non valido. Usa PNG, JPG o WebP.', true);
+                return;
+            }
+
+            currentFileName = file.name.replace(/\.[^/.]+$/, '') || 'vettoriale';
+            el.fileNameLabel.textContent = file.name;
+
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                const img = new Image();
+                img.onload = () => {
+                    currentImage = img;
+                    el.originalImg.src = img.src;
+                    el.originalDims.textContent = `${img.naturalWidth} × ${img.naturalHeight} px`;
+                    el.dropZone.classList.add('hidden');
+                    el.workspace.classList.remove('hidden');
+                    el.workspace.classList.add('flex');
+                    el.regenerateBtn.disabled = false;
+                    traceImage();
+                };
+                img.onerror = () => showToast('Impossibile leggere questa immagine.', true);
+                img.src = ev.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        /**
+         * Selezione preset e sincronizzazione UI
+         */
+        document.querySelectorAll('.preset-btn').forEach((btn) => {
+            btn.addEventListener('click', () => {
+                const key = btn.dataset.preset;
+                const p = PRESETS[key];
+                if (!p) return;
+
+                activePreset = key;
+                document.querySelectorAll('.preset-btn').forEach((b) => {
+                    b.className = 'preset-btn w-full px-3.5 py-2.5 rounded-xl border text-left transition bg-base border-edge text-ink/80 hover:border-accentOrange/50';
+                });
+                btn.className = 'preset-btn w-full px-3.5 py-2.5 rounded-xl border text-left transition bg-accentMagenta/15 border-accentMagenta/70 text-ink';
+
+                el.thresholdRange.value = p.threshold;
+                el.smoothRange.value = p.smooth;
+                el.removeBgToggle.checked = p.removeBg;
+                updateLabels();
+                if (currentImage) traceImage();
+            });
+        });
+
+        function updateLabels() {
+            const p = PRESETS[activePreset];
+            el.thresholdVal.textContent = el.thresholdRange.value;
+            el.smoothVal.textContent = parseFloat(el.smoothRange.value).toFixed(1);
+            el.thresholdControl.style.display = p.isBW ? 'block' : 'none';
+            el.removeBgDesc.textContent = el.invertColorsToggle.checked
+                ? 'Elimina i tracciati neri di sfondo risultanti dopo l\'inversione.'
+                : 'Elimina i tracciati bianchi di sfondo in modalità normale.';
+        }
+
+        function scheduleTrace() {
+            updateLabels();
+            if (!currentImage) return;
+            clearTimeout(debounceTimer);
+            debounceTimer = setTimeout(traceImage, 140);
+        }
+
+        [el.thresholdRange, el.smoothRange, el.removeBgToggle, el.invertColorsToggle].forEach((input) => {
+            input.addEventListener('input', scheduleTrace);
+            input.addEventListener('change', scheduleTrace);
+        });
+
+        el.regenerateBtn.addEventListener('click', () => {
+            if (currentImage) traceImage();
+        });
+
+        /**
+         * Pre-elaborazione su canvas e vettorializzazione con ImageTracerJS
+         */
+        function traceImage() {
+            if (!currentImage) return;
+            if (typeof ImageTracer === 'undefined') {
+                showToast('ImageTracerJS non caricato. Controlla la connessione.', true);
+                return;
+            }
+
+            el.processingBadge.classList.remove('hidden');
+            const start = performance.now();
+
+            setTimeout(() => {
+                try {
+                    const p = PRESETS[activePreset];
+                    const threshold = parseInt(el.thresholdRange.value, 10);
+                    const smooth = parseFloat(el.smoothRange.value);
+                    const invertColors = el.invertColorsToggle.checked;
+                    const removeBg = el.removeBgToggle.checked;
+
+                    // Ridimensionamento di sicurezza per prestazioni rapide su smartphone
+                    const maxDim = 1200;
+                    let w = currentImage.naturalWidth;
+                    let h = currentImage.naturalHeight;
+                    if (w > maxDim || h > maxDim) {
+                        const ratio = Math.min(maxDim / w, maxDim / h);
+                        w = Math.round(w * ratio);
+                        h = Math.round(h * ratio);
+                    }
+
+                    const canvas = document.createElement('canvas');
+                    canvas.width = w;
+                    canvas.height = h;
+                    const ctx = canvas.getContext('2d');
+                    ctx.drawImage(currentImage, 0, 0, w, h);
+
+                    const imgData = ctx.getImageData(0, 0, w, h);
+                    const data = imgData.data;
+
+                    // Applica soglia B/N e/o inversione colori (Bianco <-> Nero)
+                    if (p.isBW) {
+                        for (let i = 0; i < data.length; i += 4) {
+                            const alpha = data[i + 3];
+                            if (alpha < 128) {
+                                const bgVal = invertColors ? 0 : 255;
+                                data[i] = bgVal;
+                                data[i + 1] = bgVal;
+                                data[i + 2] = bgVal;
+                                data[i + 3] = 255;
+                                continue;
+                            }
+                            const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+                            let val = lum >= threshold ? 255 : 0;
+                            if (invertColors) val = 255 - val;
+                            data[i] = val;
+                            data[i + 1] = val;
+                            data[i + 2] = val;
+                            data[i + 3] = 255;
+                        }
+                    } else if (invertColors) {
+                        for (let i = 0; i < data.length; i += 4) {
+                            data[i] = 255 - data[i];
+                            data[i + 1] = 255 - data[i + 1];
+                            data[i + 2] = 255 - data[i + 2];
+                        }
+                    }
+
+                    const options = {
+                        ltres: smooth,
+                        qtres: smooth,
+                        pathomit: p.pathOmit,
+                        colorsampling: p.isBW ? 0 : 2,
+                        numberofcolors: p.colors,
+                        colorquantcycles: 3,
+                        strokewidth: 0,
+                        viewbox: true,
+                        desc: false,
+                        roundcoords: 2
+                    };
+
+                    if (p.isBW) {
+                        options.pal = [
+                            { r: 0, g: 0, b: 0, a: 255 },
+                            { r: 255, g: 255, b: 255, a: 255 }
+                        ];
+                    }
+
+                    let svgString = ImageTracer.imagedataToSVG(imgData, options);
+
+                    // Rimozione automatica dello sfondo (bianco normale, nero se invertito)
+                    if (removeBg) {
+                        const parser = new DOMParser();
+                        const doc = parser.parseFromString(svgString, 'image/svg+xml');
+                        const paths = doc.querySelectorAll('path');
+
+                        paths.forEach((path) => {
+                            const fill = (path.getAttribute('fill') || '').toLowerCase().trim();
+                            const rgb = fill.match(/rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)/);
+
+                            if (invertColors) {
+                                const isBlack = fill === '#000' || fill === '#000000' || fill === 'rgb(0,0,0)'
+                                    || (rgb && +rgb[1] < 20 && +rgb[2] < 20 && +rgb[3] < 20);
+                                if (isBlack) path.remove();
+                            } else {
+                                const isWhite = fill === '#fff' || fill === '#ffffff' || fill === 'rgb(255,255,255)'
+                                    || (rgb && +rgb[1] > 235 && +rgb[2] > 235 && +rgb[3] > 235);
+                                if (isWhite) path.remove();
+                            }
+                        });
+
+                        svgString = new XMLSerializer().serializeToString(doc.documentElement);
+                    }
+
+                    currentSvgString = svgString;
+                    el.svgOutputContainer.innerHTML = svgString;
+
+                    // Se si inverte il colore con sfondo rimosso, passa automaticamente la scacchiera al contrasto opposto se serve
+                    const elapsed = Math.round(performance.now() - start);
+                    const kb = (new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' }).size / 1024).toFixed(1);
+                    const pathCount = el.svgOutputContainer.querySelectorAll('path').length;
+
+                    el.statSize.textContent = `${kb} KB`;
+                    el.statPaths.textContent = pathCount;
+                    el.statTime.textContent = `${elapsed} ms`;
+                } catch (err) {
+                    console.error(err);
+                    showToast('Errore durante la vettorializzazione.', true);
+                } finally {
+                    el.processingBadge.classList.add('hidden');
+                }
+            }, 25);
+        }
+
+        /**
+         * Scarica il file SVG con Blob e MIME type esplicito
+         */
+        el.downloadSvgBtn.addEventListener('click', () => {
+            if (!currentSvgString) return;
+            const blob = new Blob([currentSvgString], { type: 'image/svg+xml;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement('a');
+            link.href = url;
+            const suffix = el.invertColorsToggle.checked ? '-invertito' : '';
+            link.download = `${currentFileName}${suffix}.svg`;
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+            showToast(`Salvato: ${currentFileName}${suffix}.svg`);
+        });
+
+        /**
+         * Copia il codice SVG negli appunti con feedback visivo "Copiato!"
+         */
+        el.copySvgBtn.addEventListener('click', () => {
+            if (!currentSvgString) return;
+            const textarea = document.createElement('textarea');
+            textarea.value = currentSvgString;
+            textarea.style.position = 'fixed';
+            textarea.style.opacity = '0';
+            document.body.appendChild(textarea);
+            textarea.select();
+            try {
+                document.execCommand('copy');
+                el.copyBtnText.textContent = 'Copiato!';
+                showToast('Codice SVG copiato negli appunti!');
+                setTimeout(() => {
+                    el.copyBtnText.textContent = 'Copia SVG';
+                }, 1800);
+            } catch (err) {
+                showToast('Impossibile copiare il codice.', true);
+            }
+            document.body.removeChild(textarea);
+        });
+
+        /**
+         * Switch sfondo a scacchiera scuro / chiaro
+         */
+        el.toggleBgBtn.addEventListener('click', () => {
+            isLightChecker = !isLightChecker;
+            document.querySelectorAll('.preview-bg').forEach((box) => {
+                box.classList.toggle('checkerboard', !isLightChecker);
+                box.classList.toggle('checkerboard-light', isLightChecker);
+            });
+            el.bgSwatch.className = isLightChecker
+                ? 'w-3.5 h-3.5 rounded border border-edge bg-[#f1eaf7]'
+                : 'w-3.5 h-3.5 rounded border border-edge bg-[#251533]';
+        });
+
+        // Inizializzazione etichette
+        updateLabels();
+    </script>
+</body>
+</html>
