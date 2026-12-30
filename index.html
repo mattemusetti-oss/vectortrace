@@ -279,7 +279,7 @@
                             </svg>
                             <span id="copyBtnText">Copia SVG</span>
                         </button>
-                        <button id="downloadSvgBtn" type="button" class="flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-brand-gradient text-base text-sm font-extrabold shadow-lg shadow-accentMagenta/25 hover:opacity-95 transition active:scale-95">
+                        <button id="downloadSvgBtn" type="button" class="disabled:opacity-35 disabled:cursor-not-allowed flex-1 sm:flex-none inline-flex items-center justify-center gap-2 px-5 py-2.5 rounded-xl bg-brand-gradient text-base text-sm font-extrabold shadow-lg shadow-accentMagenta/25 hover:opacity-95 transition active:scale-95">
                             <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
                                 <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M12 4v12m0 0l-4-4m4 4l4-4"/>
                             </svg>
@@ -362,6 +362,23 @@
                     <p class="text-[11px] text-ink/50 mt-1">Basso = più dettaglio. Alto = curve più lisce.</p>
                 </div>
 
+                <div class="p-3.5 rounded-xl border border-edge bg-base flex flex-col gap-3">
+                    <label class="flex items-center justify-between gap-2 text-xs font-bold text-ink">
+                        Limite peso SVG
+                        <span class="flex items-center gap-2 font-normal text-ink/70">
+                            Attivo <input id="limitEnabled" type="checkbox" checked class="w-4 h-4 accent-accentOrange">
+                        </span>
+                    </label>
+                    <div class="flex items-center gap-2">
+                        <input id="limitKB" aria-label="Peso massimo SVG in KB" type="number" min="0.001" step="any" value="15" class="min-w-0 w-full bg-card border border-edge rounded-lg p-2 text-sm text-ink">
+                        <span class="text-xs font-bold text-ink/70">KB</span>
+                    </div>
+                    <div class="flex justify-between gap-2 text-xs text-ink/70"><span>Peso originale SVG</span><strong id="limitOriginal">—</strong></div>
+                    <div class="flex justify-between gap-2 text-xs text-ink/70"><span>Peso dopo ottimizzazione</span><strong id="limitFinal">—</strong></div>
+                    <p id="limitStatus" aria-live="polite" class="text-[11px] text-ink/70">1 KB = 1.000 byte. Il limite viene applicato al file effettivo.</p>
+                    <button id="optimizeBtn" type="button" disabled class="w-full py-2.5 rounded-xl bg-card border border-accentOrange/50 text-accentOrange text-xs font-bold hover:opacity-90 disabled:opacity-35">Ottimizza SVG</button>
+                </div>
+
                 <!-- Pulsante Rigenera -->
                 <button id="regenerateBtn" type="button" disabled class="w-full py-3 rounded-xl bg-ink text-base font-extrabold text-sm hover:opacity-95 transition active:scale-[0.98] disabled:opacity-35 disabled:cursor-not-allowed flex items-center justify-center gap-2">
                     <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5">
@@ -393,6 +410,7 @@
         let currentImage = null;
         let currentFileName = 'vettoriale';
         let currentSvgString = '';
+        let traceRevision = 0;
         let activePreset = 'bw-logo';
         let isLightChecker = false;
         let debounceTimer = null;
@@ -413,6 +431,12 @@
             copySvgBtn: document.getElementById('copySvgBtn'),
             copyBtnText: document.getElementById('copyBtnText'),
             downloadSvgBtn: document.getElementById('downloadSvgBtn'),
+            limitEnabled: document.getElementById('limitEnabled'),
+            limitKB: document.getElementById('limitKB'),
+            limitOriginal: document.getElementById('limitOriginal'),
+            limitFinal: document.getElementById('limitFinal'),
+            limitStatus: document.getElementById('limitStatus'),
+            optimizeBtn: document.getElementById('optimizeBtn'),
             regenerateBtn: document.getElementById('regenerateBtn'),
             invertColorsToggle: document.getElementById('invertColorsToggle'),
             removeBgToggle: document.getElementById('removeBgToggle'),
@@ -510,6 +534,8 @@
                 return;
             }
 
+            invalidateExport();
+            currentImage = null;
             currentFileName = file.name.replace(/\.[^/.]+$/, '') || 'vettoriale';
             el.fileNameLabel.textContent = file.name;
 
@@ -524,6 +550,7 @@
                     el.workspace.classList.remove('hidden');
                     el.workspace.classList.add('flex');
                     el.regenerateBtn.disabled = false;
+                    el.optimizeBtn.disabled = false;
                     traceImage();
                 };
                 img.onerror = () => showToast('Impossibile leggere questa immagine.', true);
@@ -568,6 +595,7 @@
         function scheduleTrace() {
             updateLabels();
             if (!currentImage) return;
+            invalidateExport();
             clearTimeout(debounceTimer);
             debounceTimer = setTimeout(traceImage, 140);
         }
@@ -581,6 +609,90 @@
             if (currentImage) traceImage();
         });
 
+        function limitBytes() {
+            if (!el.limitEnabled.checked) return Infinity;
+            const kb = Number(el.limitKB.value);
+            return Number.isFinite(kb) && kb > 0 ? Math.floor(kb * 1000) : 0;
+        }
+
+        function svgSource(svgString) {
+            const doc = new DOMParser().parseFromString(svgString, 'image/svg+xml');
+            const svg = doc.documentElement;
+            if (doc.querySelector('parsererror') || svg.localName !== 'svg' ||
+                svg.namespaceURI !== 'http://www.w3.org/2000/svg' ||
+                svg.querySelector('image, foreignObject, feImage')) {
+                throw new Error('Il risultato non è un SVG vettoriale valido.');
+            }
+            return '<?xml version="1.0" encoding="UTF-8"?>\n' +
+                new XMLSerializer().serializeToString(svg);
+        }
+        const svgBytes = svg => new Blob([svgSource(svg)], {type:'image/svg+xml'}).size;
+        const formatKB = bytes => (bytes / 1000).toFixed(3).replace('.', ',') + ' KB';
+
+        function invalidateExport() {
+            traceRevision++;
+            currentSvgString = '';
+            el.downloadSvgBtn.disabled = true;
+            el.copySvgBtn.disabled = true;
+        }
+
+        el.limitEnabled.addEventListener('change', () => {
+            el.limitKB.disabled = !el.limitEnabled.checked;
+            if (currentImage) traceImage();
+        });
+        el.limitKB.addEventListener('input', () => {
+            if (el.limitEnabled.checked && currentImage) scheduleTrace();
+        });
+        el.optimizeBtn.addEventListener('click', () => {
+            if (currentImage) traceImage();
+        });
+
+        function compactSvg(svgString) {
+            const doc = new DOMParser().parseFromString(svgString, 'image/svg+xml');
+            const root = doc.documentElement;
+            root.removeAttribute('desc');
+            root.removeAttribute('version');
+            root.querySelectorAll('path').forEach(path => {
+                if (Number(path.getAttribute('stroke-width')) === 0 && path.hasAttribute('stroke-width')) {
+                    path.removeAttribute('stroke');
+                    path.removeAttribute('stroke-width');
+                }
+                if (path.getAttribute('opacity') === '1') path.removeAttribute('opacity');
+                const rgb = (path.getAttribute('fill') || '').match(/^rgb\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)\s*\)$/);
+                if (rgb) {
+                    let hex = rgb.slice(1).map(n => Number(n).toString(16).padStart(2,'0')).join('');
+                    if (hex[0]===hex[1] && hex[2]===hex[3] && hex[4]===hex[5]) hex=hex[0]+hex[2]+hex[4];
+                    path.setAttribute('fill','#'+hex);
+                }
+            });
+            return new XMLSerializer().serializeToString(root);
+        }
+
+        // Campionamento della stessa immagine pre-elaborata, soltanto se la semplificazione non basta.
+        function sampleImage(img, ratio) {
+            const width = Math.max(1, Math.round(img.width * ratio));
+            const height = Math.max(1, Math.round(img.height * ratio));
+            const data = new Uint8ClampedArray(width * height * 4);
+            for (let y=0;y<height;y++) for(let x=0;x<width;x++) {
+                const px=Math.min(img.width-1,Math.floor((x+.5)*img.width/width));
+                const py=Math.min(img.height-1,Math.floor((y+.5)*img.height/height));
+                const i=(py*img.width+px)*4, j=(y*width+x)*4;
+                data.set(img.data.subarray(i,i+4),j);
+            }
+            return {width,height,data};
+        }
+
+        function restoreViewBox(svgString, from, to) {
+            const doc = new DOMParser().parseFromString(svgString,'image/svg+xml');
+            const root=doc.documentElement;
+            const group=doc.createElementNS(root.namespaceURI,'g');
+            group.setAttribute('transform',`scale(${to.width/from.width} ${to.height/from.height})`);
+            while(root.firstChild) group.appendChild(root.firstChild);
+            root.appendChild(group);
+            root.setAttribute('viewBox',`0 0 ${to.width} ${to.height}`);
+            return new XMLSerializer().serializeToString(root);
+        }
+
         /**
          * Pre-elaborazione su canvas e vettorializzazione con ImageTracerJS
          */
@@ -591,10 +703,14 @@
                 return;
             }
 
+            clearTimeout(debounceTimer);
+            invalidateExport();
+            const revision = traceRevision;
             el.processingBadge.classList.remove('hidden');
             const start = performance.now();
 
             setTimeout(() => {
+                if (revision !== traceRevision) return;
                 try {
                     const p = PRESETS[activePreset];
                     const threshold = parseInt(el.thresholdRange.value, 10);
@@ -669,7 +785,8 @@
                         ];
                     }
 
-                    let svgString = ImageTracer.imagedataToSVG(imgData, options);
+                    function render(input, opts) {
+                    let svgString = ImageTracer.imagedataToSVG(input, opts);
 
                     // Rimozione automatica dello sfondo (bianco normale, nero se invertito)
                     if (removeBg) {
@@ -695,15 +812,50 @@
                         svgString = new XMLSerializer().serializeToString(doc.documentElement);
                     }
 
+                    return svgString;
+                    }
+                    const original = render(imgData, options);
+                    const originalBytes = svgBytes(original);
+                    const target = limitBytes();
+                    let svgString = original, size = originalBytes;
+                    let simplified = false;
+                    if (target > 0 && size > target) {
+                        const compact = compactSvg(original);
+                        const compactSize = svgBytes(compact);
+                        if (compactSize < size) { svgString = compact; size = compactSize; }
+                        const pathCount = svg => new DOMParser().parseFromString(svg,'image/svg+xml').querySelectorAll('path').length;
+                        const originalPaths = pathCount(original);
+                        const candidates = [
+                            [1,1,1,1], [1,1.5,2,1], [1,2.5,4,0], [1,4,8,0],
+                            [.75,3,4,0], [.5,3,4,0], [.35,3,4,0], [.2,3,4,0], [.1,2,2,0]
+                        ];
+                        for (const [ratio, factor, omit, precision] of candidates) {
+                            if (size <= target) break;
+                            const input = ratio === 1 ? imgData : sampleImage(imgData,ratio);
+                            const opts = {...options, ltres: smooth * factor, qtres: smooth * factor,
+                                pathomit: Math.max(1,Math.round(p.pathOmit * omit * ratio * ratio)), roundcoords: precision};
+                            let candidate = render(input,opts);
+                            if (ratio !== 1) candidate = restoreViewBox(candidate,input,imgData);
+                            candidate = compactSvg(candidate);
+                            // Non sostituire un disegno con un SVG vuoto.
+                            if (originalPaths && !pathCount(candidate)) continue;
+                            const bytes = svgBytes(candidate);
+                            if (bytes < size) { svgString = candidate; size = bytes; simplified = true; }
+                        }
+                    }
                     currentSvgString = svgString;
                     el.svgOutputContainer.innerHTML = svgString;
-
-                    // Se si inverte il colore con sfondo rimosso, passa automaticamente la scacchiera al contrasto opposto se serve
                     const elapsed = Math.round(performance.now() - start);
-                    const kb = (new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' }).size / 1024).toFixed(1);
                     const pathCount = el.svgOutputContainer.querySelectorAll('path').length;
-
-                    el.statSize.textContent = `${kb} KB`;
+                    el.statSize.textContent = formatKB(size);
+                    el.limitOriginal.textContent = formatKB(originalBytes);
+                    el.limitFinal.textContent = formatKB(size);
+                    el.limitStatus.textContent = target === Infinity ? 'Limite disattivato.' :
+                        target === 0 ? 'Inserisci un limite valido maggiore di zero.' :
+                        size > target ? 'Limite non raggiunto. Aumenta il limite o disattivalo per scaricare.' :
+                        simplified ? 'Limite rispettato. Alcuni dettagli sono stati semplificati.' : 'Limite rispettato.';
+                    el.downloadSvgBtn.disabled = size > target || target === 0;
+                    el.copySvgBtn.disabled = false;
                     el.statPaths.textContent = pathCount;
                     el.statTime.textContent = `${elapsed} ms`;
                 } catch (err) {
@@ -721,19 +873,15 @@
         el.downloadSvgBtn.addEventListener('click', () => {
             if (!currentSvgString) return;
             try {
-                const doc = new DOMParser().parseFromString(currentSvgString, 'image/svg+xml');
-                const svg = doc.documentElement;
-                if (doc.querySelector('parsererror') ||
-                    svg.localName !== 'svg' || svg.namespaceURI !== 'http://www.w3.org/2000/svg' ||
-                    svg.querySelector('image, foreignObject, feImage')) {
-                    throw new Error('Il risultato non è un SVG vettoriale valido.');
-                }
-
                 const suffix = el.invertColorsToggle.checked ? '-invertito' : '';
                 const name = `${currentFileName}${suffix}.svg`;
-                const source = '<?xml version="1.0" encoding="UTF-8"?>\n' +
-                    new XMLSerializer().serializeToString(svg);
+                const source = svgSource(currentSvgString);
                 const file = new File([source], name, { type: 'image/svg+xml' });
+                // Misura anche l'intestazione XML e blocca un file sopra il limite.
+                if (file.size > limitBytes()) {
+                    showToast('Il file supera il limite impostato.', true);
+                    return;
+                }
 
                 const download = () => {
                     const url = URL.createObjectURL(file);
